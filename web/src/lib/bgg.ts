@@ -1,1 +1,1 @@
-export { getBggGameDetails, parseBggThingXml } from './bgg.server';
+export { getBggGameDetails, parseBggThingXml } from './bggServer';

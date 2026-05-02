@@ -1,0 +1,13 @@
+diff --git a/node_modules/openai/src/tsconfig.json b/node_modules/openai/src/tsconfig.json
+index c550e29..5ad4364 100644
+--- a/node_modules/openai/src/tsconfig.json
++++ b/node_modules/openai/src/tsconfig.json
+@@ -6,6 +6,7 @@
+   "compilerOptions": {
+     "target": "ES2015",
+     "lib": ["DOM", "DOM.Iterable", "ES2018"],
+-    "moduleResolution": "node"
++    "module": "Node16",
++    "moduleResolution": "node16"
+   }
+ }

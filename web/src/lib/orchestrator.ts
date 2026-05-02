@@ -78,6 +78,21 @@ function applyChipAnswer(state: ChatState, value: string) {
       return;
     }
 
+    if (pending === 'playtime') {
+      const playtimeValues: Array<Slots['playtime']> = [
+        'under30',
+        '30-60',
+        '60-90',
+        '90plus',
+      ];
+      if (playtimeValues.includes(v as Slots['playtime'])) {
+        state.slots.playtime = v as Slots['playtime'];
+        state.answered.playtime = true;
+        state.pendingSlot = null;
+      }
+      return;
+    }
+
     if (pending === 'age') {
       const ageValues: AgeBand[] = ['kids', 'teens', 'adults'];
       if (ageValues.includes(v as AgeBand)) {
@@ -98,8 +113,23 @@ function applyChipAnswer(state: ChatState, value: string) {
         'competitive',
       ];
 
+      if (v.startsWith('vibes:')) {
+        const raw = v.slice('vibes:'.length);
+        const picked = raw
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .filter((x): x is Vibe => vibeValues.includes(x as Vibe));
+
+        state.slots.vibes = Array.from(new Set(picked)).slice(0, 2);
+        state.answered.vibes = true;
+        state.pendingSlot = null;
+        return;
+      }
+
       if (v === 'continue') {
-        state.answered.vibes = state.slots.vibes.length > 0;
+        // Allow 0–2 selections; explicit Continue is how the user moves on.
+        state.answered.vibes = true;
         state.pendingSlot = null;
         return;
       }
@@ -108,11 +138,6 @@ function applyChipAnswer(state: ChatState, value: string) {
         const vibe = v as Vibe;
         if (!state.slots.vibes.includes(vibe)) {
           state.slots.vibes = [...state.slots.vibes, vibe].slice(0, 2);
-        }
-        // Keep pendingSlot until user hits continue or selects 2.
-        if (state.slots.vibes.length >= 2) {
-          state.answered.vibes = true;
-          state.pendingSlot = null;
         }
       }
       return;
@@ -134,6 +159,7 @@ function applyAnsweredFromSlots(state: ChatState) {
   const s = state.slots;
   if (s.budget !== 'unknown') state.answered.budget = true;
   if (s.players !== 'unknown') state.answered.players = true;
+  if (s.playtime !== 'unknown') state.answered.playtime = true;
   if (s.age !== 'unknown') state.answered.age = true;
   if (s.vibes.length > 0) state.answered.vibes = true;
   if (s.allowHeavy || s.complexity !== 'unknown')
@@ -185,8 +211,13 @@ export async function nextChatTurn(args: {
   const nextTurnWillHydrateBgg =
     missing === 'complexity' && Boolean(process.env.BGG_TOKEN);
 
-  // Prefer LLM phrasing if provided, but keep chips driven by our known choices.
-  const assistantMessage = llm?.nextQuestion ?? questionForSlot(missing);
+  // Prefer LLM phrasing only if it matches the slot we're actually asking.
+  // (When OpenAI is enabled the LLM may suggest asking about a different slot,
+  // e.g. englishRequired, which would mismatch our chips.)
+  const assistantMessage =
+    llm?.nextQuestion && llm?.nextSlot === missing
+      ? llm.nextQuestion
+      : questionForSlot(missing);
   const chips =
     missing === 'vibes'
       ? [...chipsForSlot(missing), { label: 'Continue', value: 'continue' }]

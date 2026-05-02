@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  maxQuestions: 5,
+  maxQuestions: 6,
 
   candidatePoolLimit: 2000,
   hydrateMaxGamesPerSession: 60,

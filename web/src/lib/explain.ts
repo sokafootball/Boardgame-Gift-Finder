@@ -49,12 +49,93 @@ function matchingBggTagsForVibe(
   return uniq(matches);
 }
 
+function keywordMatchers(keyword: string): string[] {
+  const k = keyword.trim().toLowerCase();
+  if (!k) return [];
+  if (/^[a-z0-9]+$/i.test(k)) {
+    if (k.endsWith('s') && k.length > 3) return [k, k.slice(0, -1)];
+    if (!k.endsWith('s') && k.length > 3) return [k, `${k}s`];
+  }
+  return [k];
+}
+
+function titleMatchesKeyword(title: string, keyword: string): boolean {
+  const t = title.toLowerCase();
+  const needles = keywordMatchers(keyword);
+  for (const n of needles) {
+    if (!n) continue;
+    if (n.includes(' ')) {
+      if (t.includes(n)) return true;
+      continue;
+    }
+    const re = new RegExp(
+      `\\b${n.replace(/[-/\\^$*+?.()|[\\]{}]/g, '\\$&')}\\b`,
+      'i',
+    );
+    if (re.test(t)) return true;
+  }
+  return false;
+}
+
+function tagsMatchKeyword(tags: string[], keyword: string): boolean {
+  const hay = tags.join(' ').toLowerCase();
+  const needles = keywordMatchers(keyword);
+  for (const n of needles) {
+    if (!n) continue;
+    if (n.includes(' ')) {
+      if (hay.includes(n)) return true;
+      continue;
+    }
+    const re = new RegExp(
+      `\\b${n.replace(/[-/\\^$*+?.()|[\\]{}]/g, '\\$&')}\\b`,
+      'i',
+    );
+    if (re.test(hay)) return true;
+  }
+  return false;
+}
+
+function missingDesiredKeywords(args: {
+  title: string;
+  tags: string[];
+  keywords: string[];
+}): string[] {
+  const missing: string[] = [];
+  for (const kw of args.keywords) {
+    const k = kw.trim().toLowerCase();
+    if (!k) continue;
+    const inTitle = titleMatchesKeyword(args.title, k);
+    const inTags = args.tags.length > 0 && tagsMatchKeyword(args.tags, k);
+    if (!inTitle && !inTags) missing.push(k);
+  }
+  return missing;
+}
+
 export function explainFromBgg(
   game: BggGameDetails,
   slots: Slots,
 ): { whyItFits: string[]; tradeoffs: string[] } {
   const why: string[] = [];
   const tradeoffs: string[] = [];
+
+  for (const kw of slots.keywords) {
+    const k = kw.trim().toLowerCase();
+    if (!k) continue;
+    if (titleMatchesKeyword(game.name, k)) {
+      why.push(`Theme match: title mentions “${k}”.`);
+    }
+  }
+
+  const missingKeywords = missingDesiredKeywords({
+    title: game.name,
+    tags: [...game.categories, ...game.mechanics],
+    keywords: slots.keywords,
+  });
+  if (missingKeywords.length > 0) {
+    tradeoffs.push(
+      `Theme: couldn’t find “${missingKeywords.slice(0, 2).join('”, “')}” in the title or BGG tags.`,
+    );
+  }
 
   const desiredPlayers = describePlayerBand(slots);
   const playerFacts = playerCountFacts(game);
@@ -67,10 +148,28 @@ export function explainFromBgg(
   }
 
   // Vibe match is prioritized (it’s the most “researchy” bit).
+  const matchedVibes: Vibe[] = [];
+  const unmatchedVibes: Vibe[] = [];
   for (const vibe of slots.vibes) {
     const tags = matchingBggTagsForVibe(vibe, game.categories, game.mechanics);
-    if (tags.length === 0) continue;
+    if (tags.length === 0) {
+      unmatchedVibes.push(vibe);
+      continue;
+    }
+    matchedVibes.push(vibe);
     why.push(`Vibe match: ${vibe} (BGG tags: ${tags.slice(0, 2).join(', ')}).`);
+  }
+
+  if (unmatchedVibes.length > 0) {
+    if (game.categories.length === 0 && game.mechanics.length === 0) {
+      tradeoffs.push(
+        `Vibe: couldn’t confirm ${unmatchedVibes.join(', ')} because BGG tags were sparse.`,
+      );
+    } else {
+      tradeoffs.push(
+        `Vibe: couldn’t confirm ${unmatchedVibes.join(', ')} from BGG tags.`,
+      );
+    }
   }
 
   if (game.playingTime != null) {
@@ -121,7 +220,11 @@ export function explainFromBgg(
     tradeoffs.push('Negotiation-heavy; best with a talkative group.');
   }
 
-  if (game.categories.length === 0 && game.mechanics.length === 0) {
+  if (
+    game.categories.length === 0 &&
+    game.mechanics.length === 0 &&
+    matchedVibes.length > 0
+  ) {
     tradeoffs.push('BGG tags were sparse; vibe matching is less certain.');
   }
 
@@ -145,6 +248,26 @@ export function explainFromCsv(
 ): { whyItFits: string[]; tradeoffs: string[] } {
   const why: string[] = [];
 
+  const missingKeywords = missingDesiredKeywords({
+    title: row.name,
+    tags: [],
+    keywords: slots.keywords,
+  });
+  const tradeoffs: string[] = [];
+  if (missingKeywords.length > 0) {
+    tradeoffs.push(
+      `Theme: title doesn’t mention “${missingKeywords.slice(0, 2).join('”, “')}” (limited CSV data).`,
+    );
+  }
+
+  for (const kw of slots.keywords) {
+    const k = kw.trim().toLowerCase();
+    if (!k) continue;
+    if (titleMatchesKeyword(row.name, k)) {
+      why.push(`Theme match: title mentions “${k}”.`);
+    }
+  }
+
   if (row.rank != null) why.push(`Strong BGG presence (rank #${row.rank}).`);
   if (row.bayesaverage != null)
     why.push(`Well-rated (Bayes avg ${row.bayesaverage.toFixed(2)}).`);
@@ -158,10 +281,13 @@ export function explainFromCsv(
     { vibe: 'cooperative', rank: null },
   ];
 
+  const unmatchedVibes: Vibe[] = [];
   for (const v of slots.vibes) {
     const match = vibeHints.find((x) => x.vibe === v);
     if (match?.rank != null) {
       why.push(`Good fit for your “${v}” vibe (genre rank #${match.rank}).`);
+    } else if (slots.vibes.length > 0) {
+      unmatchedVibes.push(v);
     }
   }
 
@@ -169,10 +295,14 @@ export function explainFromCsv(
     why.push(`Aligned with your vibe pick(s): ${slots.vibes.join(', ')}.`);
   }
 
-  const tradeoffs = [
-    'More details require BGG API access (server token).',
-    'Prices and availability vary by edition/seller.',
-  ];
+  if (unmatchedVibes.length > 0) {
+    tradeoffs.push(
+      `Vibe: couldn’t verify ${unmatchedVibes.join(', ')} from CSV genre ranks (limited CSV data).`,
+    );
+  }
+
+  tradeoffs.push('More details require BGG API access (server token).');
+  tradeoffs.push('Prices and availability vary by edition/seller.');
 
   return {
     whyItFits: clampBullets(

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   pickCandidateIdsFromCsv,
+  playtimeMatches,
   weightCeiling,
   weightMatches,
 } from './scoring';
@@ -45,7 +46,7 @@ test('CSV candidate generation excludes expansions', () => {
     bayesaverage: 9,
   });
 
-  const ids = pickCandidateIdsFromCsv([base, expansion], [], 10);
+  const ids = pickCandidateIdsFromCsv([base, expansion], [], [], [], 10);
   assert.ok(ids.includes(1));
   assert.ok(!ids.includes(2));
 });
@@ -54,9 +55,12 @@ test('weight ceiling enforces simple/medium unless allowHeavy', () => {
   const slotsSimple: Slots = {
     budget: 'unknown',
     players: 'unknown',
+    playtime: 'unknown',
     age: 'unknown',
     englishRequired: 'unknown',
     vibes: [],
+    keywords: [],
+    avoidKeywords: [],
     complexity: 'simple',
     allowHeavy: false,
   };
@@ -76,4 +80,13 @@ test('weight ceiling enforces simple/medium unless allowHeavy', () => {
   const ceilingHeavy = weightCeiling(slotsAllowHeavy, false);
   assert.equal(ceilingHeavy, null);
   assert.equal(weightMatches(4.5, ceilingHeavy), true);
+});
+
+test('playtime band matching works', () => {
+  assert.equal(playtimeMatches('unknown', 45), true);
+  assert.equal(playtimeMatches('under30', 20), true);
+  assert.equal(playtimeMatches('under30', 45), false);
+  assert.equal(playtimeMatches('30-60', 45), true);
+  assert.equal(playtimeMatches('60-90', 45), false);
+  assert.equal(playtimeMatches('90plus', 120), true);
 });

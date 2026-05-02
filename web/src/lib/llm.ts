@@ -1,37 +1,18 @@
 import OpenAI from 'openai';
 import { z } from 'zod';
 import type { ChatState, Slots, Vibe } from './types';
+import { SlotsSchema as CanonicalSlotsSchema } from './schemas';
 import { normalizeVibes } from './vibe';
 
-const SlotsSchema = z.object({
-  budget: z.enum(['under25', '25-50', '50-80', '80plus', 'unknown']).optional(),
-  players: z.enum(['2', '3-4', '5plus', 'varies', 'unknown']).optional(),
-  age: z.enum(['kids', 'teens', 'adults', 'unknown']).optional(),
-  englishRequired: z
-    .union([z.literal(true), z.literal(false), z.literal('unknown')])
-    .optional(),
-  vibes: z
-    .array(
-      z.enum([
-        'party',
-        'strategic',
-        'cooperative',
-        'mystery',
-        'cozy',
-        'competitive',
-      ]),
-    )
-    .optional(),
-  complexity: z.enum(['simple', 'medium', 'unknown']).optional(),
-  allowHeavy: z.boolean().optional(),
-});
+const ExtractedSlotsSchema = CanonicalSlotsSchema.partial();
 
 const NextTurnSchema = z.object({
-  extracted: SlotsSchema,
+  extracted: ExtractedSlotsSchema,
   nextSlot: z
     .enum([
       'budget',
       'players',
+      'playtime',
       'age',
       'englishRequired',
       'vibes',
@@ -70,6 +51,16 @@ export function mergeSlots(
   }
 
   merged.vibes = normalizeVibes(merged.vibes);
+
+  const normalizeList = (value: unknown): string[] => {
+    if (!Array.isArray(value)) return [];
+    return Array.from(
+      new Set(value.map((k) => String(k).trim().toLowerCase()).filter(Boolean)),
+    ).slice(0, 5);
+  };
+
+  merged.keywords = normalizeList(merged.keywords);
+  merged.avoidKeywords = normalizeList(merged.avoidKeywords);
   if (merged.allowHeavy) {
     // Keep complexity but allowHeavy overrides ceiling.
   }
@@ -95,16 +86,19 @@ Goals:
 Slots:
 - budget: under25 | 25-50 | 50-80 | 80plus | unknown
 - players: 2 | 3-4 | 5plus | varies | unknown
+- playtime: under30 | 30-60 | 60-90 | 90plus | unknown
 - age: kids | teens | adults | unknown
 - englishRequired: true | false | unknown
 - vibes: party | strategic | cooperative | mystery | cozy | competitive (max 2)
+- keywords: string[] (0-5 short theme words inferred from the user's text; include helpful variants/synonyms)
+- avoidKeywords: string[] (0-5 words for explicit dislikes/avoid constraints)
 - complexity: simple | medium | unknown
 - allowHeavy: boolean (true only if user explicitly wants heavier games)
 
 Return ONLY valid JSON matching this TypeScript shape:
 {
   extracted: Partial<Slots>
-  nextSlot: 'budget'|'players'|'age'|'englishRequired'|'vibes'|'complexity'|'none'
+  nextSlot: 'budget'|'players'|'playtime'|'age'|'englishRequired'|'vibes'|'complexity'|'none'
   nextQuestion?: string
   chips?: Array<{label:string,value:string}>
   notes?: string

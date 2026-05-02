@@ -7,9 +7,12 @@ import type { BggGameDetails, CsvGameRow, Slots } from './types';
 const baseSlots: Slots = {
   budget: 'unknown',
   players: '3-4',
+  playtime: 'unknown',
   age: 'adults',
   englishRequired: 'unknown',
   vibes: ['party'],
+  keywords: [],
+  avoidKeywords: [],
   complexity: 'simple',
   allowHeavy: false,
 };
@@ -66,6 +69,35 @@ test('explainFromBgg uses game facts + slot preferences', () => {
   assert.ok(ex.tradeoffs.length >= 1);
 });
 
+test('explainFromBgg includes theme match for extracted keywords', () => {
+  const g = bgg({ name: 'Exploding Kittens' });
+  const ex = explainFromBgg(g, { ...baseSlots, keywords: ['kittens'] });
+  assert.ok(ex.whyItFits.some((b) => b.toLowerCase().includes('theme match')));
+});
+
+test('explainFromBgg tradeoffs call out missing desired traits', () => {
+  const g = bgg({
+    name: 'Catan',
+    categories: ['Economic'],
+    mechanics: ['Trading'],
+  });
+
+  const ex = explainFromBgg(g, {
+    ...baseSlots,
+    vibes: ['cooperative'],
+    keywords: ['cats'],
+  });
+
+  assert.ok(
+    ex.tradeoffs.some((b) => b.toLowerCase().includes('theme:')),
+    'expected a theme tradeoff',
+  );
+  assert.ok(
+    ex.tradeoffs.some((b) => b.toLowerCase().includes('vibe:')),
+    'expected a vibe tradeoff',
+  );
+});
+
 test('explainFromBgg differs across different games', () => {
   const g1 = bgg({
     playingTime: 30,
@@ -92,4 +124,16 @@ test('explainFromCsv uses rank/ratings so picks are not identical', () => {
   const e2 = explainFromCsv(r2, baseSlots);
 
   assert.notDeepEqual(e1.whyItFits, e2.whyItFits);
+});
+
+test('explainFromCsv tradeoffs call out missing desired traits', () => {
+  const r = csv({ name: 'Codenames', partygames_rank: 5 });
+  const ex = explainFromCsv(r, {
+    ...baseSlots,
+    vibes: ['mystery'],
+    keywords: ['space'],
+  });
+
+  assert.ok(ex.tradeoffs.some((b) => b.toLowerCase().includes('theme:')));
+  assert.ok(ex.tradeoffs.some((b) => b.toLowerCase().includes('vibe:')));
 });

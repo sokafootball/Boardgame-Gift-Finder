@@ -2,6 +2,7 @@ export type BudgetBand = 'under25' | '25-50' | '50-80' | '80plus' | 'unknown';
 export type PlayerBand = '2' | '3-4' | '5plus' | 'varies' | 'unknown';
 export type AgeBand = 'kids' | 'teens' | 'adults' | 'unknown';
 export type ComplexityBand = 'simple' | 'medium' | 'unknown';
+export type PlaytimeBand = 'under30' | '30-60' | '60-90' | '90plus' | 'unknown';
 
 export type Vibe =
   | 'party'
@@ -14,9 +15,12 @@ export type Vibe =
 export type Slots = {
   budget: BudgetBand;
   players: PlayerBand;
+  playtime: PlaytimeBand;
   age: AgeBand;
   englishRequired: boolean | 'unknown';
   vibes: Vibe[]; // max 2
+  keywords: string[]; // freeform themes from user text (max ~5)
+  avoidKeywords: string[]; // things to avoid from user text (max ~5)
   complexity: ComplexityBand;
   allowHeavy: boolean;
 };
@@ -24,9 +28,16 @@ export type Slots = {
 export type ChatState = {
   slots: Slots;
   questionsAsked: number;
-  pendingSlot: 'budget' | 'players' | 'age' | 'vibes' | 'complexity' | null;
+  pendingSlot:
+    | 'budget'
+    | 'players'
+    | 'playtime'
+    | 'age'
+    | 'vibes'
+    | 'complexity'
+    | null;
   answered: Record<
-    'budget' | 'players' | 'age' | 'vibes' | 'complexity',
+    'budget' | 'players' | 'playtime' | 'age' | 'vibes' | 'complexity',
     boolean
   >;
 };
@@ -109,9 +120,12 @@ export const DEFAULT_CHAT_STATE: ChatState = {
   slots: {
     budget: 'unknown',
     players: 'unknown',
+    playtime: 'unknown',
     age: 'unknown',
     englishRequired: 'unknown',
     vibes: [],
+    keywords: [],
+    avoidKeywords: [],
     complexity: 'unknown',
     allowHeavy: false,
   },
@@ -120,6 +134,7 @@ export const DEFAULT_CHAT_STATE: ChatState = {
   answered: {
     budget: false,
     players: false,
+    playtime: false,
     age: false,
     vibes: false,
     complexity: false,

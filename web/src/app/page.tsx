@@ -1,10 +1,11 @@
 'use client';
 
 import Image from 'next/image';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChatResponse, ChatState, RecommendationCard } from '@/lib/types';
 import type { FeedbackEvent } from '@/lib/feedback-schema';
 import { FeedbackReasonSchema } from '@/lib/feedback-schema';
+import { Tooltip } from './_components/Tooltip';
 
 type UiMessage = { role: 'assistant' | 'user'; text: string };
 
@@ -36,6 +37,28 @@ async function postFeedback(event: FeedbackEvent): Promise<void> {
   }
 }
 
+async function postReroll(args: {
+  slots: ChatState['slots'];
+  replaceId: number;
+  currentIds: number[];
+  excludedIds: number[];
+}): Promise<RecommendationCard> {
+  const res = await fetch('/api/reroll', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.message || 'Reroll failed');
+  }
+  const json = (await res.json()) as {
+    ok: true;
+    replacement: RecommendationCard;
+  };
+  return json.replacement;
+}
+
 function getSessionId(): string {
   try {
     const key = 'bg_gift_session_id';
@@ -62,7 +85,13 @@ function FieldRow(props: { label: string; value: string }) {
   );
 }
 
-function RecommendationCardView({ card }: { card: RecommendationCard }) {
+function RecommendationCardView(props: {
+  card: RecommendationCard;
+  onAlreadyOwns?: (id: number) => void;
+  alreadyOwnsDisabled?: boolean;
+  alreadyOwnsLabel?: string;
+}) {
+  const card = props.card;
   const [imgSrc, setImgSrc] = useState<string>(
     card.imageUrl ?? '/fallback-game.svg',
   );
@@ -92,12 +121,11 @@ function RecommendationCardView({ card }: { card: RecommendationCard }) {
 
             <div className='min-w-0'>
               <div className='flex flex-wrap items-center gap-2'>
-                <span className='inline-flex items-center rounded-full border border-zinc-200 bg-white px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200'>
-                  Pick
-                </span>
-                <span className='inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'>
-                  Gift-safe
-                </span>
+                <Tooltip content='A “gift-safe” pick is chosen to match your answers (players, time, vibes, complexity) and avoid obvious mismatches. It’s not a guarantee — tastes vary.'>
+                  <span className='inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'>
+                    Gift-safe
+                  </span>
+                </Tooltip>
               </div>
 
               <h3 className='mt-3 text-xl font-semibold leading-snug tracking-tight text-zinc-950 dark:text-zinc-50'>
@@ -110,14 +138,14 @@ function RecommendationCardView({ card }: { card: RecommendationCard }) {
             </div>
           </div>
 
-          <a
-            className='shrink-0 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
+          {/* <a
+            className='shrink-0 cursor-pointer rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
             href={card.bggUrl}
             target='_blank'
             rel='noreferrer'
           >
             BGG
-          </a>
+          </a> */}
         </div>
 
         <div className='mt-4 grid gap-3'>
@@ -180,13 +208,24 @@ function RecommendationCardView({ card }: { card: RecommendationCard }) {
           </section>
 
           <a
-            className='inline-flex w-full items-center justify-center rounded-2xl bg-zinc-950 px-4 py-3 text-sm font-semibold text-white hover:bg-zinc-900 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
+            className='inline-flex w-full cursor-pointer items-center justify-center rounded-2xl bg-zinc-950 px-4 py-3 text-sm font-semibold text-white hover:bg-zinc-900 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
             href={card.amazonItUrl}
             target='_blank'
             rel='noreferrer'
           >
             Search on Amazon.it
           </a>
+
+          {props.onAlreadyOwns && (
+            <button
+              type='button'
+              className='w-full cursor-pointer rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm font-semibold text-zinc-900 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
+              onClick={() => props.onAlreadyOwns?.(card.id)}
+              disabled={props.alreadyOwnsDisabled}
+            >
+              {props.alreadyOwnsLabel ?? 'Already owns this'}
+            </button>
+          )}
         </div>
       </div>
     </article>
@@ -196,16 +235,23 @@ function RecommendationCardView({ card }: { card: RecommendationCard }) {
 export default function Home() {
   const donationUrl = process.env.NEXT_PUBLIC_DONATION_URL;
 
+  const conversationRef = useRef<HTMLDivElement | null>(null);
+  const conversationEndRef = useRef<HTMLDivElement | null>(null);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(false);
+
   const [messages, setMessages] = useState<UiMessage[]>([
     {
       role: 'assistant',
-      text: 'Describe your friend and the occasion. I’ll ask a few quick questions (max 5) and then suggest 3 gift-safe board games.',
+      text: 'Describe your friend and the occasion. Helpful extras: themes they love/hate (e.g. cats, space, horror), any games they already own, language constraints (e.g. “must be playable in Italian”), and anything to avoid (e.g. negotiation, hidden roles). I’ll ask a few quick questions (max 6) and then suggest 3 gift-safe board games.',
     },
   ]);
   const [state, setState] = useState<ChatState | null>(null);
   const [chips, setChips] = useState<Array<{ label: string; value: string }>>(
     [],
   );
+  const [vibeDraft, setVibeDraft] = useState<string[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingPhase, setLoadingPhase] = useState<
@@ -215,6 +261,8 @@ export default function Home() {
   const [recommendations, setRecommendations] = useState<
     RecommendationCard[] | null
   >(null);
+  const [excludedOwnedIds, setExcludedOwnedIds] = useState<number[]>([]);
+  const [rerollingId, setRerollingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [feedbackHelpful, setFeedbackHelpful] = useState<boolean | null>(null);
@@ -228,11 +276,15 @@ export default function Home() {
     const message = text.trim();
     if (!message) return;
 
+    forceScrollRef.current = true;
+
     setError(null);
     setLoading(true);
     setLoadingPhase(nextTurnWillHydrateBgg ? 'bgg_hydrating' : 'thinking');
     setChips([]);
+    setVibeDraft([]);
     setRecommendations(null);
+    setExcludedOwnedIds([]);
     setFeedbackHelpful(null);
     setFeedbackReasons([]);
     setFeedbackSent(false);
@@ -249,6 +301,10 @@ export default function Home() {
       if (resp.kind === 'question') {
         setChips(resp.chips);
         setNextTurnWillHydrateBgg(Boolean(resp.meta?.nextTurnWillHydrateBgg));
+
+        if (resp.state.pendingSlot === 'vibes') {
+          setVibeDraft([]);
+        }
       } else {
         setRecommendations(resp.recommendations);
         setNextTurnWillHydrateBgg(false);
@@ -261,7 +317,62 @@ export default function Home() {
     }
   }
 
+  async function markAlreadyOwned(id: number) {
+    if (!state || !recommendations) return;
+    if (rerollingId != null) return;
+
+    setRerollingId(id);
+    try {
+      const currentIds = recommendations.map((r) => r.id);
+      const replacement = await postReroll({
+        slots: state.slots,
+        replaceId: id,
+        currentIds,
+        excludedIds: excludedOwnedIds,
+      });
+
+      setRecommendations((prev) => {
+        if (!prev) return prev;
+        return prev.map((r) => (r.id === id ? replacement : r));
+      });
+      setExcludedOwnedIds((prev) => Array.from(new Set([...prev, id])));
+
+      // Recommendation list changed; reset feedback.
+      setFeedbackHelpful(null);
+      setFeedbackReasons([]);
+      setFeedbackSent(false);
+    } catch (e) {
+      console.warn(e);
+    } finally {
+      setRerollingId(null);
+    }
+  }
+
   const hasResults = recommendations != null;
+  const isVibeStep = state?.pendingSlot === 'vibes' && !hasResults;
+
+  useEffect(() => {
+    const shouldScroll = forceScrollRef.current || isNearBottomRef.current;
+    if (!shouldScroll) return;
+
+    forceScrollRef.current = false;
+    requestAnimationFrame(() => {
+      conversationEndRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'end',
+      });
+    });
+  }, [messages, chips, loading, error]);
+
+  useEffect(() => {
+    if (!recommendations) return;
+    requestAnimationFrame(() => {
+      resultsRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, [recommendations]);
 
   const feedbackReasonOptions: Array<{ label: string; value: string }> = [
     { label: 'Too complex', value: 'too_complex' },
@@ -354,11 +465,21 @@ export default function Home() {
               </p>
             </div>
             <div className='rounded-full border border-zinc-200 bg-white px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200'>
-              5 Q max
+              6 Q max
             </div>
           </div>
 
-          <div className='max-h-[55dvh] space-y-3 overflow-y-auto px-5 py-5'>
+          <div
+            ref={conversationRef}
+            className='max-h-[55dvh] space-y-3 overflow-y-auto px-5 py-5'
+            onScroll={() => {
+              const el = conversationRef.current;
+              if (!el) return;
+              const remaining =
+                el.scrollHeight - el.scrollTop - el.clientHeight;
+              isNearBottomRef.current = remaining < 120;
+            }}
+          >
             {messages.map((m, idx) => (
               <div
                 key={idx}
@@ -393,13 +514,13 @@ export default function Home() {
               </div>
             )}
 
-            {chips.length > 0 && !hasResults && (
+            {chips.length > 0 && !hasResults && !isVibeStep && (
               <div className='flex flex-wrap gap-2 pt-1'>
                 {chips.map((c) => (
                   <button
                     key={c.value}
                     type='button'
-                    className='rounded-full border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
+                    className='cursor-pointer rounded-full border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
                     onClick={() => send(c.value)}
                     disabled={loading}
                   >
@@ -409,11 +530,60 @@ export default function Home() {
               </div>
             )}
 
+            {chips.length > 0 && !hasResults && isVibeStep && (
+              <div className='flex flex-wrap gap-2 pt-1'>
+                {chips
+                  .filter((c) => c.value !== 'continue')
+                  .map((c) => {
+                    const active = vibeDraft.includes(c.value);
+                    return (
+                      <button
+                        key={c.value}
+                        type='button'
+                        className={
+                          active
+                            ? 'cursor-pointer rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 dark:hover:bg-amber-500/15'
+                            : 'cursor-pointer rounded-full border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
+                        }
+                        disabled={loading}
+                        onClick={() => {
+                          setVibeDraft((prev) => {
+                            if (prev.includes(c.value))
+                              return prev.filter((v) => v !== c.value);
+                            if (prev.length >= 2) return prev;
+                            return [...prev, c.value];
+                          });
+                        }}
+                      >
+                        {c.label}
+                      </button>
+                    );
+                  })}
+
+                <button
+                  type='button'
+                  className='cursor-pointer rounded-full bg-zinc-950 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
+                  disabled={loading}
+                  onClick={() => {
+                    if (vibeDraft.length === 0) {
+                      void send('continue');
+                      return;
+                    }
+                    void send(`vibes:${vibeDraft.join(',')}`);
+                  }}
+                >
+                  Continue
+                </button>
+              </div>
+            )}
+
             {error && (
               <p className='rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200'>
                 {error}
               </p>
             )}
+
+            <div ref={conversationEndRef} />
           </div>
 
           <div className='sticky bottom-0 border-t border-zinc-200 bg-white px-5 py-5 dark:border-zinc-800 dark:bg-zinc-950'>
@@ -433,7 +603,7 @@ export default function Home() {
               />
               <button
                 type='button'
-                className='rounded-2xl bg-zinc-950 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-900 disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
+                className='cursor-pointer rounded-2xl bg-zinc-950 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
                 disabled={!canSend}
                 onClick={() => {
                   const current = input;
@@ -448,7 +618,7 @@ export default function Home() {
         </section>
 
         {recommendations && (
-          <section className='space-y-3'>
+          <section ref={resultsRef} className='space-y-3'>
             <div className='rounded-3xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950'>
               <div className='flex flex-wrap items-baseline justify-between gap-3'>
                 <div>
@@ -467,7 +637,17 @@ export default function Home() {
 
             <div className='grid gap-4'>
               {recommendations.map((r) => (
-                <RecommendationCardView key={r.id} card={r} />
+                <RecommendationCardView
+                  key={r.id}
+                  card={r}
+                  onAlreadyOwns={markAlreadyOwned}
+                  alreadyOwnsDisabled={rerollingId != null}
+                  alreadyOwnsLabel={
+                    rerollingId === r.id
+                      ? 'Finding an alternative…'
+                      : 'Already owns this'
+                  }
+                />
               ))}
             </div>
 
@@ -485,7 +665,7 @@ export default function Home() {
                 <div className='flex gap-2'>
                   <button
                     type='button'
-                    className={`rounded-full border px-4 py-2 text-sm font-semibold ${
+                    className={`cursor-pointer rounded-full border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed ${
                       feedbackHelpful === true
                         ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100'
                         : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
@@ -500,7 +680,7 @@ export default function Home() {
                   </button>
                   <button
                     type='button'
-                    className={`rounded-full border px-4 py-2 text-sm font-semibold ${
+                    className={`cursor-pointer rounded-full border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed ${
                       feedbackHelpful === false
                         ? 'border-zinc-300 bg-zinc-100 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50'
                         : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
@@ -527,7 +707,7 @@ export default function Home() {
                         <button
                           key={opt.value}
                           type='button'
-                          className={`rounded-full border px-3 py-2 text-sm font-medium ${
+                          className={`cursor-pointer rounded-full border px-3 py-2 text-sm font-medium disabled:cursor-not-allowed ${
                             active
                               ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100'
                               : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900'
@@ -547,7 +727,7 @@ export default function Home() {
                     })}
                     <button
                       type='button'
-                      className='rounded-full bg-zinc-950 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-900 disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
+                      className='cursor-pointer rounded-full bg-zinc-950 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-white'
                       disabled={feedbackSending || feedbackReasons.length === 0}
                       onClick={() => {
                         void submitFeedback(false, feedbackReasons);
@@ -573,7 +753,7 @@ export default function Home() {
             href='https://boardgamegeek.com'
             target='_blank'
             rel='noreferrer'
-            className='underline underline-offset-4'
+            className='cursor-pointer underline underline-offset-4'
           >
             Powered by BGG
           </a>
@@ -582,7 +762,7 @@ export default function Home() {
               href={donationUrl}
               target='_blank'
               rel='noreferrer'
-              className='underline underline-offset-4'
+              className='cursor-pointer underline underline-offset-4'
             >
               Support this project
             </a>

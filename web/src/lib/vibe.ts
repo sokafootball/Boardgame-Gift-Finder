@@ -1,8 +1,8 @@
 import type { Chip, ComplexityBand, Vibe } from './types';
 
 export const SLOT_ORDER: Array<
-  'budget' | 'players' | 'age' | 'vibes' | 'complexity'
-> = ['budget', 'players', 'age', 'vibes', 'complexity'];
+  'budget' | 'players' | 'playtime' | 'age' | 'vibes' | 'complexity'
+> = ['budget', 'players', 'playtime', 'age', 'vibes', 'complexity'];
 
 export function chipsForSlot(slot: (typeof SLOT_ORDER)[number]): Chip[] {
   switch (slot) {
@@ -20,6 +20,14 @@ export function chipsForSlot(slot: (typeof SLOT_ORDER)[number]): Chip[] {
         { label: '3–4', value: '3-4' },
         { label: '5+', value: '5plus' },
         { label: 'Varies / not sure', value: 'varies' },
+      ];
+    case 'playtime':
+      return [
+        { label: 'Under 30 min', value: 'under30' },
+        { label: '30–60 min', value: '30-60' },
+        { label: '60–90 min', value: '60-90' },
+        { label: '90+ min', value: '90plus' },
+        { label: 'Not sure', value: 'unknown' },
       ];
     case 'age':
       return [
@@ -55,10 +63,12 @@ export function questionForSlot(slot: (typeof SLOT_ORDER)[number]): string {
       return 'What budget are you aiming for?';
     case 'players':
       return 'How many people will typically play?';
+    case 'playtime':
+      return 'How long should a typical session be?';
     case 'age':
       return 'How old is the recipient (roughly)?';
     case 'vibes':
-      return 'Pick up to 2 vibes for the game:';
+      return 'Pick 0–2 vibes for the game, then press Continue:';
     case 'complexity':
       return 'How complex can it be?';
     default:

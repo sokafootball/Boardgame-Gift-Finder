@@ -11,6 +11,13 @@ function toNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function toNullableNumber(value: unknown): number | null {
+  const n = toNumber(value);
+  // In the BGG CSV dump, many fields use 0 as a “missing/unknown” sentinel.
+  if (n === 0) return null;
+  return n;
+}
+
 function toBool(value: unknown): boolean {
   return String(value) === '1' || String(value).toLowerCase() === 'true';
 }
@@ -30,20 +37,20 @@ export function loadCsvDb(): CsvGameRow[] {
   cachedRows = records.map((r) => ({
     id: Number(r.id),
     name: r.name,
-    yearpublished: toNumber(r.yearpublished),
-    rank: toNumber(r.rank),
-    bayesaverage: toNumber(r.bayesaverage),
-    average: toNumber(r.average),
-    usersrated: toNumber(r.usersrated),
+    yearpublished: toNullableNumber(r.yearpublished),
+    rank: toNullableNumber(r.rank),
+    bayesaverage: toNullableNumber(r.bayesaverage),
+    average: toNullableNumber(r.average),
+    usersrated: toNullableNumber(r.usersrated),
     is_expansion: toBool(r.is_expansion),
-    abstracts_rank: toNumber(r.abstracts_rank),
-    cgs_rank: toNumber(r.cgs_rank),
-    childrensgames_rank: toNumber(r.childrensgames_rank),
-    familygames_rank: toNumber(r.familygames_rank),
-    partygames_rank: toNumber(r.partygames_rank),
-    strategygames_rank: toNumber(r.strategygames_rank),
-    thematic_rank: toNumber(r.thematic_rank),
-    wargames_rank: toNumber(r.wargames_rank),
+    abstracts_rank: toNullableNumber(r.abstracts_rank),
+    cgs_rank: toNullableNumber(r.cgs_rank),
+    childrensgames_rank: toNullableNumber(r.childrensgames_rank),
+    familygames_rank: toNullableNumber(r.familygames_rank),
+    partygames_rank: toNullableNumber(r.partygames_rank),
+    strategygames_rank: toNullableNumber(r.strategygames_rank),
+    thematic_rank: toNullableNumber(r.thematic_rank),
+    wargames_rank: toNullableNumber(r.wargames_rank),
   }));
 
   return cachedRows;
